@@ -91,7 +91,8 @@ The fork ([Dreamkeeper/meetily](https://github.com/Dreamkeeper/meetily), branch 
 - a real `duration_seconds`;
 - system audio that follows output-device changes, plus the mic returning to the headset after a Bluetooth drop-out (Windows);
 - `--start-recording --meeting-name=…`;
-- the Remote Whisper engine.
+- the Remote Whisper engine;
+- no stolen focus on Windows: Tao's Alt-key fallback for taking the foreground is removed (`vendor/tao`), external start/stop commands don't activate the window, and `--background` starts Meetily hidden and unfocused.
 
 ## Customizing
 
