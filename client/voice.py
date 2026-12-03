@@ -27,6 +27,7 @@ import time
 import requests
 
 import folders
+import gpu
 import notify
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -35,14 +36,14 @@ ROOT = pathlib.Path(CONFIG["output_dir"])
 INBOX = pathlib.Path(CONFIG.get("voice_inbox_dir") or ROOT / "_voice-inbox")
 NOTES = pathlib.Path(CONFIG.get("voice_dir") or ROOT / "Голосовые")
 STATE = HERE / "state" / "voice_telegram.json"
-BASE = f"http://127.0.0.1:{CONFIG['local_port']}"
+BASE = gpu.BASE
 AUDIO_EXT = {".ogg", ".oga", ".opus", ".mp3", ".m4a", ".wav", ".mp4", ".webm", ".aac", ".flac", ".amr", ".wma"}
 MAX_BOT_FILE = 20 * 1024 * 1024
 RETRY_S = (120, 600, 1800, 3600)
 
 
 def _headers():
-    return {"Authorization": "Bearer " + (HERE / "secrets" / "service_token.txt").read_text(encoding="ascii").strip()}
+    return gpu.headers()
 
 
 def _owner_chat():

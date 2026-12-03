@@ -1,9 +1,10 @@
 """Job service for the GPU box. Upload audio -> queued -> pipeline.process -> JSON result.
 
-Run: .venv\\Scripts\\python service.py   (localhost only; clients use an SSH tunnel)
+Run: .venv\\Scripts\\python service.py   (localhost only: a laptop reaches it through an SSH tunnel; in the
+client's single_pc mode the watcher and Meetily on the same PC call 127.0.0.1:8765 directly)
 Auth: header "Authorization: Bearer <token>", token in service_token.txt next to this file.
 Live endpoints (/v1/live/*) serve Meetily's "Remote Whisper" engine during a recording. They need no
-token: the service listens on localhost only and is reachable solely through the SSH tunnel, and
+token: the service listens on localhost only, so only this PC (or the SSH tunnel) reaches it, and
 they only turn posted audio into text (no access to jobs or results).
 """
 import hashlib
@@ -26,7 +27,7 @@ import pipeline
 ROOT = pathlib.Path(__file__).resolve().parent
 JOBS = ROOT / "jobs"
 TOKEN = (ROOT / "service_token.txt").read_text(encoding="ascii").strip()
-HOST, PORT = "127.0.0.1", 8765   # reached from the laptop through an SSH tunnel
+HOST, PORT = "127.0.0.1", 8765   # loopback only: same-PC clients, or a laptop through an SSH tunnel
 IDLE_UNLOAD_S = 600   # free VRAM for other apps when idle
 RESIDENT_MODELS = set()   # nothing stays loaded: the GPU is also used for gaming. Live clients wait for
                           # /v1/live/status "ready" after a warm-up instead (a cold Whisper load takes ~60 s)

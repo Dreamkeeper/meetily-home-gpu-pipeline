@@ -33,6 +33,17 @@ client/watcher.py ── finished recording ──────────► jo
   → Telegram; call-start reminders; tunnel keeper
 ```
 
+## Single-PC mode
+
+One Windows PC with its own NVIDIA GPU can run everything: set `"mode": "single_pc"` in `client\config.json` (start from `client\config.single_pc.example.json`).
+
+- The watcher, the call reminder's pre-warm and Meetily's Remote Whisper engine all call the service at `http://127.0.0.1:8765` directly. Nothing starts SSH, even while the service is down: the watcher just retries.
+- No SSH server, Tailscale, port forwarding or inbound firewall rule is needed. The service still listens on loopback only.
+- The client reads the job token from `server\service_token.txt` when `client\secrets\service_token.txt` is absent.
+- `"cloud_text": false` (the example's default) stops after the local transcript: no Claude notes, roll-ups, partner summaries or voice notes, so no meeting text leaves the PC. Set it to `true` to add the Claude steps (transcript text only, never audio).
+- Setup: the GPU-box steps and the laptop steps below on the same PC, without the SSH alias. Meetily's Remote Whisper URL is `http://127.0.0.1:8765`. A Russian guide and a ready Claude Code install prompt are in `README.ru.md` and `docs/install-single-pc.ru.md`.
+- `python client\tests\test_single_pc.py` checks the mode with a fake service and a synthetic recording (no GPU needed).
+
 ## Requirements
 
 - **GPU box:**
@@ -56,7 +67,7 @@ client/watcher.py ── finished recording ──────────► jo
 6. Updates: `git pull`, or `server\update.ps1`, which pulls, re-syncs packages and restarts only when no job is running. A read-only GitHub deploy key works well for pulling a private fork.
 
 ### Laptop (normal, non-admin PowerShell)
-1. Install the Python packages from a normal terminal: `pip install requests numpy` (with the standard Python installer's tkinter). (Not from the Claude desktop app's terminal: it redirects `AppData`, so the scheduled watcher wouldn't see packages installed with `--user`.)
+1. Install the Python packages from a normal terminal: `pip install requests numpy markdown` (with the standard Python installer's tkinter). (Not from the Claude desktop app's terminal: it redirects `AppData`, so the scheduled watcher wouldn't see packages installed with `--user`.)
 2. Add an SSH host alias for the GPU box, e.g. `gpu-box`, using key authentication.
 3. Install the Claude Code CLI and log in.
    - Optional second account for usage-limit fallback: `$env:CLAUDE_CONFIG_DIR="$env:USERPROFILE\.claude-fallback"; claude`, then `/login`.

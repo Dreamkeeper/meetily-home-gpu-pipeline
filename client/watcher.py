@@ -24,6 +24,7 @@ import requests
 import bitrix
 import btasks
 import folders
+import gpu
 import kb_export
 import notify
 import reminders
@@ -35,9 +36,11 @@ HERE = pathlib.Path(__file__).resolve().parent
 CONFIG = json.loads((HERE / "config.json").read_text(encoding="utf-8"))
 STATE_FILE = HERE / "state" / "state.json"
 CACHE = HERE / "state" / "audio"
-TOKEN = (HERE / "secrets" / "service_token.txt").read_text(encoding="ascii").strip()
-BASE = f"http://127.0.0.1:{CONFIG['local_port']}"
-HEADERS = {"Authorization": f"Bearer {TOKEN}"}
+BASE = gpu.BASE
+HEADERS = gpu.headers()
+# false: speech recognition only. A rendered transcript is the final state: no Claude notes, roll-ups,
+# partner summaries or voice notes, so no meeting text leaves this PC.
+CLOUD_TEXT = CONFIG.get("cloud_text", True)
 
 STALE_RUN_S = 4 * 3600   # a "running" entry older than this is a crashed run
 # The main loop transcribes and the notes thread runs Claude; both touch the shared state dict
@@ -251,12 +254,16 @@ def notes_retries(state):
 
 
 class Tunnel:
-    """ssh -L to the service; the service listens on the GPU box's localhost only."""
+    """ssh -L to the service; the service listens on the GPU box's localhost only.
+    Single-PC mode: only checks that the local service is up, never starts SSH."""
 
     def __enter__(self):
+        self.proc = None
         if self._port_open():
-            self.proc = None  # reuse an existing tunnel
-            return self
+            return self  # local service, or an existing tunnel
+        if gpu.SINGLE_PC:
+            raise ConnectionError(f"GPU service on this PC is not running ({gpu.BASE}); "
+                                  "server\\install_autostart.ps1 restarts it within 10 min")
         self.proc = subprocess.Popen(
             ["ssh", "-N", "-o", "BatchMode=yes", "-o", "ExitOnForwardFailure=yes", "-o", "ServerAliveInterval=30",
              "-L", f"{CONFIG['local_port']}:127.0.0.1:8765", CONFIG["ssh_host"]],
@@ -276,9 +283,7 @@ class Tunnel:
 
     @staticmethod
     def _port_open():
-        with socket.socket() as s:
-            s.settimeout(1)
-            return s.connect_ex(("127.0.0.1", CONFIG["local_port"])) == 0
+        return gpu.port_open()
 
 
 def source_audio(folder, meta):
@@ -291,7 +296,9 @@ def source_audio(folder, meta):
 
 def tunnel_keeper():
     """Keep the SSH tunnel to the GPU box open permanently: Meetily's Remote Whisper engine streams
-    live segments through it during recordings (jobs reuse the same tunnel)."""
+    live segments through it during recordings (jobs reuse the same tunnel). Not used on a single PC."""
+    if gpu.SINGLE_PC:
+        return
     proc = None
     while True:
         try:
@@ -520,9 +527,11 @@ def rollup_step(name, st):
 
 def rollup_retries(state):
     """Done meetings not yet folded into the shared files, oldest first (later meetings close tasks)."""
+    if not CLOUD_TEXT:
+        return []
     with STATE_LOCK:
         pending = [(name, st) for name, st in state.items()
-                   if st.get("status") == "done" and not st.get("rolled_up")
+                   if st.get("status") == "done" and not st.get("rolled_up") and not st.get("transcript_only")
                    and st.get("rollup_next_try", 0) <= time.time() and st.get("out_dir")]
     return sorted(pending, key=lambda item: pathlib.Path(item[1]["out_dir"]).name)
 
@@ -576,6 +585,11 @@ def process(folder, meta, state, out=None):
                 log.info("%s: Bitrix24 event %r, %d participants", name, info["event"], len(info["participants"]))
         except Exception:  # participants are a hint for the notes step, never a blocker
             log.exception("%s: Bitrix24 lookup failed", name)
+        st.pop("next_try", None)
+        if not CLOUD_TEXT:
+            st.update(status="done", transcript_only=True)   # final state: nothing waits for Claude
+            log.info("%s: transcript ready (cloud_text off: no notes or roll-up)", name)
+            return
         st["daily"] = is_daily(out, meta)
         if st["daily"]:
             log.info("%s: daily stand-up -> short notes (%s)", name, daily_model())
@@ -597,6 +611,8 @@ def process(folder, meta, state, out=None):
 
 def claude_steps(state):
     """Notes, then roll-ups, for transcribed meetings, oldest first (later meetings close tasks)."""
+    if not CLOUD_TEXT:
+        return
     for name, st in notes_retries(state):
         notes_step(name, st)
         save_state(state)
@@ -693,7 +709,7 @@ def single_instance():
     """Hold a localhost port for the process lifetime; a second watcher fails to bind and exits."""
     sock = socket.socket()
     try:
-        sock.bind(("127.0.0.1", CONFIG["local_port"] - 1))
+        sock.bind(("127.0.0.1", gpu.GUARD_PORT))
         return sock
     except OSError:
         sock.close()
@@ -717,6 +733,8 @@ def main():
         log.info("another watcher is already running; exiting")
         return
     if args.summary_en:
+        if not CLOUD_TEXT:
+            raise SystemExit("--summary-en needs Claude; config.json has cloud_text: false")
         out = pathlib.Path(args.summary_en)
         out = out if out.is_absolute() else pathlib.Path(CONFIG["output_dir"]) / out
         run_partner_summary(out)
@@ -729,9 +747,12 @@ def main():
         process(folder, json.loads((folder / "metadata.json").read_text(encoding="utf-8")), state, args.out)
         claude_steps(state)
         return
-    threading.Thread(target=tunnel_keeper, name="tunnel-keeper", daemon=True).start()
+    log.info("watcher started: mode %s, service %s, cloud text steps %s",
+             gpu.MODE, gpu.BASE, "on" if CLOUD_TEXT else "off")
+    if not gpu.SINGLE_PC:
+        threading.Thread(target=tunnel_keeper, name="tunnel-keeper", daemon=True).start()
     threading.Thread(target=call_watcher, name="call-watcher", daemon=True).start()
-    if notify.configured() and not args.once:
+    if CLOUD_TEXT and notify.configured() and not args.once:
         threading.Thread(target=voice_worker, name="voice", daemon=True).start()
     if not args.once:
         threading.Thread(target=notes_worker, args=(state,), name="notes", daemon=True).start()

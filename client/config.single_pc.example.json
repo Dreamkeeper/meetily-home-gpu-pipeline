@@ -1,0 +1,35 @@
+{
+  "mode": "single_pc",
+  "mode_note": "single_pc: the GPU service runs on this PC at 127.0.0.1:service_port; no SSH, Tailscale or inbound ports. remote: see config.example.json.",
+  "service_port": 8765,
+  "local_port": 18765,
+  "local_port_note": "In single_pc mode only local_port - 1 is used, as the watcher's single-instance guard.",
+  "cloud_text": false,
+  "cloud_text_note": "false: speech recognition only; the rendered transcript is the final result and no meeting text leaves this PC. true: Claude Code (notes_cmd) also writes cleaned.md, notes.md and the cross-meeting roll-up; that sends transcript text, never audio, to Anthropic.",
+  "recordings_dir": "C:\\Users\\YOU\\Music\\meetily-recordings",
+  "output_dir": "C:\\Users\\YOU\\Documents\\Meeting transcripts",
+  "share_dir": "C:\\Users\\YOU\\Documents\\Meeting shares",
+  "process_after": "2026-01-01T00:00:00+00:00",
+  "min_duration_s": 120,
+  "poll_s": 60,
+  "opus_bitrate": "32k",
+  "opus_bitrate_stereo": "48k",
+  "owner_name": "Your Name",
+  "notes_cmd": [
+    "C:\\Users\\YOU\\.local\\bin\\claude.exe",
+    "--permission-mode",
+    "acceptEdits",
+    "--allowedTools",
+    "Read,Write,Edit,Glob,Grep"
+  ],
+  "claude_accounts": [
+    {
+      "name": "primary",
+      "config_dir": null
+    }
+  ],
+  "daily_name_contains": [
+    "Daily standup"
+  ],
+  "daily_model": "sonnet"
+}

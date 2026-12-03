@@ -1,4 +1,8 @@
 {
+  "mode": "remote",
+  "mode_note": "remote: the GPU service runs on another PC (ssh_host), reached through an SSH tunnel on local_port. For one PC with its own NVIDIA GPU use config.single_pc.example.json.",
+  "cloud_text": true,
+  "cloud_text_note": "false: speech recognition only, no Claude notes, roll-ups, partner summaries or voice notes.",
   "recordings_dir": "C:\\Users\\YOU\\Music\\meetily-recordings",
   "output_dir": "C:\\Users\\YOU\\Documents\\Meeting transcripts",
   "process_after": "2026-01-01T00:00:00+00:00",

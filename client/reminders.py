@@ -26,6 +26,7 @@ import requests
 
 import audio_sessions
 import bitrix
+import gpu
 
 HERE = pathlib.Path(__file__).resolve().parent
 _rules_file = HERE / "reminder_rules.json"
@@ -257,7 +258,7 @@ def prewarm():
     use); a cold load takes up to a minute, and Meetily queues live segments meanwhile."""
     def run():
         try:
-            requests.post(f"http://127.0.0.1:{CONFIG['local_port']}/v1/live/warmup", timeout=180)
+            requests.post(f"{gpu.BASE}/v1/live/warmup", timeout=180)
         except requests.RequestException:
             pass  # GPU box offline: Meetily falls back to local Parakeet
     threading.Thread(target=run, name="prewarm", daemon=True).start()
