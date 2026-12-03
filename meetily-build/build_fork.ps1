@@ -18,6 +18,31 @@ if (-not (Test-Path (Join-Path $env:LIBCLANG_PATH 'libclang.dll'))) {
     [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, (Join-Path $env:LIBCLANG_PATH 'libclang.dll'), $true)
     $zip.Dispose()
 }
+# The wheel has libclang.dll only, without clang's own headers (stdbool.h, stddef.h, ...); without them bindgen
+# falls back to whisper-rs-sys's bundled Linux bindings and the build fails. Borrow LLVM's resource headers.
+if (-not $env:BINDGEN_EXTRA_CLANG_ARGS) {
+    $clangInclude = Get-ChildItem "$env:ProgramFiles\LLVM\lib\clang\*\include" -Directory -ErrorAction SilentlyContinue |
+        Sort-Object { [int]$_.Parent.Name } | Select-Object -Last 1
+    if (-not $clangInclude) { throw 'clang headers not found: run install_toolchain.ps1 (installs LLVM)' }
+    $env:BINDGEN_EXTRA_CLANG_ARGS = "-isystem `"$($clangInclude.FullName -replace '\\', '/')`""
+}
+Write-Host "BINDGEN_EXTRA_CLANG_ARGS=$env:BINDGEN_EXTRA_CLANG_ARGS"
+# libclang also needs the MSVC and Windows SDK headers (stdio.h, ...), which it takes from %INCLUDE%:
+# outside a Developer PowerShell, import the VS build environment (vcvars64) into this process.
+if (-not $env:INCLUDE) {
+    $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+    $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+    if (-not $vs) { throw 'Visual Studio C++ build tools not found: run install_toolchain.ps1' }
+    cmd /c "`"$vs\VC\Auxiliary\Build\vcvars64.bat`" >nul && set" | ForEach-Object {
+        if ($_ -match '^(INCLUDE|LIB|LIBPATH|WindowsSdkDir|VCToolsInstallDir)=(.*)$') { Set-Item "env:$($Matches[1])" $Matches[2] }
+    }
+    if (-not $env:INCLUDE) { throw 'vcvars64.bat did not set INCLUDE' }
+}
+# libclang 18 doesn't read %INCLUDE% here, so hand bindgen every entry explicitly
+$includeArgs = ($env:INCLUDE -split ';' | Where-Object { $_ -and (Test-Path $_) } |
+    ForEach-Object { "-isystem `"$(($_.TrimEnd('\')) -replace '\\', '/')`"" }) -join ' '
+$env:BINDGEN_EXTRA_CLANG_ARGS = "$env:BINDGEN_EXTRA_CLANG_ARGS $includeArgs"
+Write-Host "BINDGEN_EXTRA_CLANG_ARGS=$env:BINDGEN_EXTRA_CLANG_ARGS"
 $env:CARGO_TERM_COLOR = 'never'
 Write-Host "VULKAN_SDK=$env:VULKAN_SDK"; cargo --version; cmake --version | Select-Object -First 1; pnpm --version
 

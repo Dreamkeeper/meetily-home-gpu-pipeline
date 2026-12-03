@@ -77,6 +77,8 @@ One Windows PC with its own NVIDIA GPU can run everything: set `"mode": "single_
 7. Run `client\install_autostart.ps1`. It installs the watcher task and the `meetily-record:` link handler used by reminders. Log: `client\state\watcher.log`.
 
 ### Meetily fork (laptop)
+Prebuilt: download `meetily_*_x64-setup.exe` from [Releases](https://github.com/Dreamkeeper/meetily-home-gpu-pipeline/releases/latest), check its SHA-256 against the release notes, install it (it is unsigned, so SmartScreen warns) and continue at step 4. To build it yourself:
+
 1. Run `meetily-build\install_toolchain.ps1`. It installs Rust, CMake, LLVM, VS Build Tools (C++), the Vulkan SDK and pnpm. Machine-wide installers show UAC prompts.
 2. Run `git submodule update --init`, then `meetily-build\build_fork.ps1`.
 3. Install `meetily\target\release\bundle\nsis\meetily_*_x64-setup.exe`.
@@ -99,7 +101,9 @@ The fork ([Dreamkeeper/meetily](https://github.com/Dreamkeeper/meetily), branch 
 
 ## Gotchas
 
-- **whisper-rs-sys + LLVM 23:** bindgen 0.69 produces an empty `whisper_full_params`. `build_fork.ps1` uses libclang 18 from the PyPI `libclang` wheel.
+- **whisper-rs-sys + LLVM 23:** bindgen 0.69 produces an empty `whisper_full_params`. `build_fork.ps1` uses libclang 18 from the PyPI `libclang` wheel. That wheel has no clang headers and libclang 18 ignores `%INCLUDE%`, so the script passes LLVM's resource headers and the vcvars64 include paths through `BINDGEN_EXTRA_CLANG_ARGS`; otherwise bindgen falls back to Linux-only bundled bindings ("attempt to compute `12_usize - 16_usize`, which would overflow").
+- **ONNX Runtime 1.22.0 download returns 404** (checked 2026-12-03). The build verifies `frontend\src-tauri\binaries\onnxruntime\` by the SHA-256 values in `build\onnxruntime.rs`, so a copy from an earlier build or from the release installer can be placed there.
+- **Public builds:** set `CARGO_HOME` outside your user profile and `RUSTFLAGS=--remap-path-prefix=...`, otherwise panic messages in the binary carry `C:\Users\<you>\...` paths.
 - **winget downloads can stall** on Delivery Optimization. Set winget's downloader to `wininet`.
 - **Over SSH to a Windows GPU box,** the shell is cmd and isn't elevated. Call `uv.exe` by its full path, because the WinGet link fails there.
 - **`git pull` over SSH hangs inside an SSH session** when git uses Windows' OpenSSH `ssh.exe`. Clone with Git's bundled ssh: `git clone -c core.sshCommand="'C:/Program Files/Git/usr/bin/ssh.exe' -o BatchMode=yes" …`.
