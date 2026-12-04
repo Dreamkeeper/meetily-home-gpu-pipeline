@@ -47,14 +47,9 @@ def todays_meetings():
     """Accepted Bitrix24 meetings of today as (id, name, start_local, end_local), cached for 10 min."""
     if time.time() - _cache["at"] < CACHE_S:
         return _cache["events"]
-    base = bitrix._webhook()
-    if not base:
-        return []
-    me = bitrix._call(base, "profile")
     today = dt.date.today()
     events = []
-    for ev in bitrix._call(base, "calendar.event.get",
-                           {"type": "user", "ownerId": me["ID"], "from": str(today), "to": str(today)}):
+    for ev in bitrix.calendar_events(today, today):
         if not ev.get("IS_MEETING") or ev.get("MEETING_STATUS") == "N" or ev.get("DT_SKIP_TIME") == "Y":
             continue
         start, end = (t.astimezone() for t in bitrix._event_times(ev))
@@ -201,6 +196,10 @@ def popup(name, app, timeout_s=300, mode="start"):
     except (AttributeError, OSError):
         pass
     bg, fg, muted, accent, accent_hover, neutral = "#202020", "#ffffff", "#c8c8c8", "#c42b1c", "#a32316", "#3a3a3a"
+    # Tk activates its hidden top-level window while starting up, which would pull keyboard focus away from the
+    # call app whenever this process may take the foreground. Keep SetForegroundWindow locked until the window is up.
+    user32 = ctypes.windll.user32
+    user32.LockSetForegroundWindow(1)   # LSFW_LOCK
     root = tk.Tk()
     root.withdraw()
     scale = root.winfo_fpixels("1i") / 96
@@ -249,6 +248,7 @@ def popup(name, app, timeout_s=300, mode="start"):
     exstyle = ctypes.windll.user32.GetWindowLongW(hwnd, -20)   # GWL_EXSTYLE
     ctypes.windll.user32.SetWindowLongW(hwnd, -20, exstyle | 0x08000000 | 0x80)   # NOACTIVATE | TOOLWINDOW
     root.deiconify()
+    root.after(1500, lambda: user32.LockSetForegroundWindow(2))   # LSFW_UNLOCK
     root.after(timeout_s * 1000, root.destroy)
     root.mainloop()
 

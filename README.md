@@ -13,7 +13,8 @@ Built for mostly-Russian meetings with English and Chinese parts (e.g. calls wit
 - **Who is who:**
   - Meetily saves a stereo file (L = your mic, R = call audio), which identifies the owner together with a voice-profile match.
   - Voice profiles of colleagues name the other speakers.
-  - An optional Bitrix24 calendar lookup supplies the invited participants.
+  - **Naming voices:** after a meeting with unnamed voices, a small popup (it never takes focus) offers «Назвать». The window lists every speaker with minutes spoken, sample phrases and a ▶ button that plays 8 s of their voice; pick a name from the meeting's attendees and known voices, or type one. Saving re-renders the transcript and remembers every voice with at least 30 s of speech for later meetings. With `cloud_text` on, the notes wait up to `speaker_wait_min` minutes (default 10) for the names; «Позже» or saving ends the wait. Later at any time: `python client\speakers_ui.py` (newest meeting with unnamed voices), `python client\speakers_ui.py "<transcripts folder>"`, or `python client\speakers_ui.py pending` for the list.
+  - An optional Bitrix24 calendar lookup supplies the invited participants, through an incoming webhook or, where webhooks are switched off, a BitrixTasks-style MCP server reached with an mcp-remote sign-in (`client/secrets/README.md`). A calendar outage never holds a meeting back: the lookup retries on its own schedule.
 - **Notes and memory:** Claude writes `cleaned.md` and `notes.md` per meeting, then rolls each meeting into `INDEX.md`, `tasks.md` (open/closed tasks with stable IDs), `glossary.md`, `people.md` and `projects/*.md`. Glossary terms are fed back as Whisper hotwords.
 - **Partner calls** (at least 25% English speech): a plain-text English summary for the other side (`summary-en.txt`, WeChat-ready, only what was said openly) arrives as a separate Telegram message to copy. Internal Chinese side conversations get their own files: `zh-chatter-transcript.md` (original + Russian) and `zh-chatter-summary.md`.
 - **Share PDFs:** one PDF per meeting, named after the meeting (`<date time> <title>.pdf`), in `share_dir` outside the vault: notes, the Chinese-chatter summary and the cleaned transcript, without Obsidian syntax. Rendered by headless Microsoft Edge and refreshed when the notes are edited. Easy to send to colleagues instead of many files all called `notes.md`.
@@ -53,7 +54,7 @@ One Windows PC with its own NVIDIA GPU can run everything: set `"mode": "single_
 - **Laptop:**
   - Windows, Python 3.11, `ffmpeg`, and an SSH client with a key for the GPU box;
   - Claude Code CLI;
-  - optional: a Telegram bot and a Bitrix24 incoming webhook.
+  - optional: a Telegram bot, and a Bitrix24 incoming webhook or MCP server.
 - **A Hugging Face account** with the conditions of `pyannote/speaker-diarization-community-1` accepted (first model download only).
 
 ## Setup
@@ -99,6 +100,7 @@ The fork ([Dreamkeeper/meetily](https://github.com/Dreamkeeper/meetily), branch 
 - **Languages:** `LANGS` in `server/pipeline.py` and `LIVE_TRANSLATE_LANGS` in `server/service.py`.
 - **Notes language, structure and conventions:** `client/notes_prompt.md` and `client/rollup_prompt.md`. They are written for Russian-language notes.
 - **Owner detection threshold, voice-matching thresholds:** `client/render.py` and `client/voices.py`.
+- **Speaker-naming popup:** `speaker_prompt` (default `true`) and `speaker_wait_min` (default `10`; `0` lets the notes start at once) in `client/config.json`.
 
 ## Gotchas
 

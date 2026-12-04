@@ -30,6 +30,7 @@ import notify
 import reminders
 import render
 import share
+import speakers_ui
 import voice
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -249,7 +250,8 @@ def notes_retries(state):
     """Meetings whose transcript exists but whose notes step has not succeeded yet, oldest first."""
     with STATE_LOCK:
         pending = [(name, st) for name, st in state.items()
-                   if st.get("status") in ("notes_pending", "notes_error") and st.get("next_try", 0) <= time.time()]
+                   if st.get("status") in ("notes_pending", "notes_error") and st.get("next_try", 0) <= time.time()
+                   and names_settled(st)]
     return sorted(pending, key=lambda item: pathlib.Path(item[1].get("out_dir", "")).name)
 
 
@@ -579,12 +581,14 @@ def process(folder, meta, state, out=None):
         st.update(job_id=job["id"], out_dir=str(out), timings=job.get("timings"), error=None)
         log.info("%s -> %s", name, out)
         (CACHE / f"{name}.opus").unlink(missing_ok=True)
-        try:
-            info = bitrix.save_participants(out, meta)
-            if info:
-                log.info("%s: Bitrix24 event %r, %d participants", name, info["event"], len(info["participants"]))
-        except Exception:  # participants are a hint for the notes step, never a blocker
-            log.exception("%s: Bitrix24 lookup failed", name)
+        if bitrix.configured() and not (out / "participants.json").exists():
+            # looked up by attendee_steps, retried on its own schedule: a calendar outage never blocks a meeting
+            st["attendee_lookup"] = {
+                "created_at": meta["created_at"],
+                "duration_seconds": meta.get("duration_seconds") or json.loads(result)["duration_s"],
+            }
+            attendee_steps(state)   # usually succeeds right away, before the notes step reads the roster
+        offer_speaker_names(name, st, out)
         st.pop("next_try", None)
         if not CLOUD_TEXT:
             st.update(status="done", transcript_only=True)   # final state: nothing waits for Claude
@@ -609,8 +613,64 @@ def process(folder, meta, state, out=None):
         save_state(state)
 
 
+def offer_speaker_names(name, st, out):
+    """Unnamed voices: offer the naming window with a popup that never takes focus. With cloud_text on, the notes
+    step waits up to speaker_wait_min for the names, so the protocol gets them; «Позже» or saving ends the wait."""
+    if not CONFIG.get("speaker_prompt", True):
+        return
+    try:
+        count = len(speakers_ui.unnamed(out))
+        if not count:
+            return
+        speakers_ui.show_popup(name)
+    except Exception:
+        log.exception("%s: speaker-naming popup failed", name)
+        return
+    wait = CONFIG.get("speaker_wait_min", 10)
+    if CLOUD_TEXT and wait:
+        st["names_wait_until"] = time.time() + wait * 60
+    log.info("%s: %d unnamed voice(s), naming offered%s", name, count, f", notes wait up to {wait} min" if CLOUD_TEXT and wait else "")
+
+
+def names_settled(st):
+    """The notes step may start: no wait set, the wait is over, or the user saved names or chose «Позже»."""
+    if st.get("names_wait_until", 0) <= time.time():
+        return True
+    out = pathlib.Path(st.get("out_dir", ""))
+    return (out / "speakers.json").exists() or (out / speakers_ui.SKIP).exists()
+
+
+def attendee_steps(state):
+    """Calendar lookups (participants.json) for transcribed meetings, retried independently of transcription
+    and notes; they also run with cloud_text off, since the speaker-naming window offers the roster."""
+    with STATE_LOCK:
+        pending = [(name, st) for name, st in state.items() if st.get("attendee_lookup")
+                   and st.get("status") in ("running", "notes_pending", "notes_error", "done") and st.get("out_dir")
+                   and st["attendee_lookup"].get("next_try", 0) <= time.time()]
+    for name, st in pending:
+        lookup = st["attendee_lookup"]
+        out = pathlib.Path(st["out_dir"])   # the current folder, even after the notes step renamed it
+        try:
+            info = bitrix.save_participants(out, lookup) if not (out / "participants.json").exists() else None
+            if info:
+                log.info("%s: Bitrix24 event %r, %d participants", name, info["event"], len(info["participants"]))
+                if CLOUD_TEXT and st.get("status") in ("notes_pending", "notes_error") and not st.get("daily"):
+                    st["daily"] = is_daily(out, lookup)
+                    if st["daily"]:
+                        st["partner"] = False
+            st.pop("attendee_lookup", None)
+        except Exception as exc:
+            attempts = lookup.get("attempts", 0) + 1
+            delay = min(3600, 300 * 2 ** min(attempts - 1, 4))
+            lookup.update(attempts=attempts, next_try=time.time() + delay)
+            reason = str(exc) if re.fullmatch(r"MCP_[A-Z_]+", str(exc)) else type(exc).__name__
+            log.warning("%s: attendee lookup deferred (%s), retry in %ds", name, reason, delay)
+        save_state(state)
+
+
 def claude_steps(state):
-    """Notes, then roll-ups, for transcribed meetings, oldest first (later meetings close tasks)."""
+    """Calendar hints, then notes and roll-ups for transcribed meetings, oldest first (later meetings close tasks)."""
+    attendee_steps(state)
     if not CLOUD_TEXT:
         return
     for name, st in notes_retries(state):

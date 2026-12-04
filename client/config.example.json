@@ -30,6 +30,9 @@
     }
   ],
   "owner_name": "Your Name",
+  "speaker_prompt": true,
+  "speaker_wait_min": 10,
+  "speaker_prompt_note": "After a meeting with unnamed voices, a popup that never takes focus offers the naming window (speakers_ui.py). With cloud_text on, the notes wait up to speaker_wait_min minutes for the names; 0 = no wait.",
   "daily_name_contains": [
     "Daily standup"
   ],
