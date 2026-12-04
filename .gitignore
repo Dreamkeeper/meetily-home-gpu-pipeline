@@ -25,3 +25,4 @@ btasks-release.tar.gz
 # Local configuration (copy from the *.example.json files)
 client/config.json
 client/reminder_rules.json
+server/config.json

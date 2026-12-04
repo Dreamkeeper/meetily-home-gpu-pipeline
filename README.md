@@ -36,7 +36,7 @@ client/watcher.py ── finished recording ──────────► jo
 
 ## Single-PC mode
 
-One Windows PC with its own NVIDIA GPU can run everything: set `"mode": "single_pc"` in `client\config.json` (start from `client\config.single_pc.example.json`).
+One Windows PC with its own NVIDIA GPU (or, slower, without one: see CPU mode below) can run everything: set `"mode": "single_pc"` in `client\config.json` (start from `client\config.single_pc.example.json`).
 
 - The watcher, the call reminder's pre-warm and Meetily's Remote Whisper engine all call the service at `http://127.0.0.1:8765` directly. Nothing starts SSH, even while the service is down: the watcher just retries.
 - No SSH server, Tailscale, port forwarding or inbound firewall rule is needed. The service still listens on loopback only.
@@ -45,10 +45,20 @@ One Windows PC with its own NVIDIA GPU can run everything: set `"mode": "single_
 - Setup: the GPU-box steps and the laptop steps below on the same PC, without the SSH alias. Meetily's Remote Whisper URL is `http://127.0.0.1:8765`. A Russian guide and a ready Claude Code install prompt are in `README.ru.md` and `docs/install-single-pc.ru.md`.
 - `python client\tests\test_single_pc.py` checks the mode with a fake service and a synthetic recording (no GPU needed).
 
+## CPU mode (no NVIDIA GPU)
+
+A PC without an NVIDIA GPU can still transcribe after the call: copy `server\config.cpu.example.json` to `server\config.json`. The same `uv sync` works (CUDA builds of PyTorch run on a CPU).
+
+- Diarization (pyannote) runs with a coarser sliding window (`diarization_step` 0.25 instead of 0.1), Whisper runs in int8 with the `small` model for language detection and the English/Chinese parts, and the Whisper reference pass is off. Russian still goes to GigaAM-v3.
+- No live text from this service during a call: the live endpoints answer 503, so leave Meetily on its built-in engine (Parakeet) instead of Remote Whisper.
+- Measured on a Ryzen 5 7640U laptop (6 cores, 2026-12-04) with a synthetic 10-minute stereo meeting (4 Russian voices and some English) sent through the service: 6.5 minutes from upload to result, of which diarization 208 s and transcription 182 s; peak memory about 3 GB. Expect roughly 40 minutes for an hour-long meeting on a similar CPU. For comparison: with the default window step diarization alone took 603 s; transcription took 417 s with Whisper `medium` and 669 s with `large-v3-turbo`.
+- Settings in `server\config.json`: `whisper_model` (`small`; `medium` or `large-v3-turbo` for better English and Chinese, much slower), `diarization_step` (0.25; 0.5 is faster but may merge speakers who say little), `whisper_reference` (`false`).
+- Voice profiles made in CPU mode and in GPU mode are compatible: both use the same pyannote embeddings.
+
 ## Requirements
 
 - **GPU box:**
-  - Windows with an NVIDIA GPU, about 8 GB of free VRAM or more (tested on an RTX 4060 Ti 16 GB);
+  - Windows with an NVIDIA GPU, about 8 GB of free VRAM or more (tested on an RTX 4060 Ti 16 GB); without one, see CPU mode;
   - `uv`, `ffmpeg`, `git`, and an OpenSSH server;
   - reachable from the laptop, e.g. over Tailscale.
 - **Laptop:**

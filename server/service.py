@@ -6,6 +6,8 @@ Auth: header "Authorization: Bearer <token>", token in service_token.txt next to
 Live endpoints (/v1/live/*) serve Meetily's "Remote Whisper" engine during a recording. They need no
 token: the service listens on localhost only, so only this PC (or the SSH tunnel) reaches it, and
 they only turn posted audio into text (no access to jobs or results).
+On a PC without an NVIDIA GPU ("device": "cpu" in config.json) jobs run on the CPU and the live endpoints
+answer 503: live text during a call then comes from Meetily's built-in engine.
 """
 import hashlib
 import json
@@ -71,7 +73,8 @@ def worker():
             if idle and time.time() - last_activity > IDLE_UNLOAD_S:
                 for k in idle:
                     del pipeline._models[k]
-                torch.cuda.empty_cache()
+                if torch.cuda.is_available():
+                    torch.cuda.empty_cache()
                 print(f"[service] unloaded idle models {idle}; kept {sorted(RESIDENT_MODELS)}", flush=True)
             continue
         st = read_state(job_id)
@@ -146,8 +149,14 @@ def live_transcribe_sync(audio, language):
 @app.post("/v1/live/transcribe")
 async def live_transcribe(request: Request, language: str = "auto"):
     """Body: raw little-endian float32 samples, 16 kHz mono."""
+    live_on_gpu()
     audio = np.frombuffer(await request.body(), dtype="<f4").copy()
     return await run_in_threadpool(live_transcribe_sync, audio, language)
+
+
+def live_on_gpu():
+    if pipeline.DEVICE != "cuda":   # too slow for live text on a CPU: Meetily's own engine does it there
+        raise HTTPException(503, "live transcription needs an NVIDIA GPU; use Meetily's built-in engine")
 
 
 warm_lock = threading.Lock()
@@ -164,6 +173,7 @@ def load_whisper():
 @app.post("/v1/live/warmup")
 async def live_warmup():
     """Load Whisper for live transcription (sent when a recording starts or a meeting reminder fires)."""
+    live_on_gpu()
     t = time.time()
     await run_in_threadpool(load_whisper)
     return {"ok": True, "load_s": round(time.time() - t, 1)}
@@ -172,7 +182,8 @@ async def live_warmup():
 @app.get("/v1/live/status")
 def live_status():
     """ready=false while Whisper is (being) loaded; clients queue their segments until it is true."""
-    return {"ready": "whisper" in pipeline._models, "loading": warm_lock.locked()}
+    return {"ready": pipeline.DEVICE == "cuda" and "whisper" in pipeline._models, "loading": warm_lock.locked(),
+            "live": pipeline.DEVICE == "cuda"}
 
 
 @app.get("/health")
@@ -180,6 +191,7 @@ def health():
     ok = torch.cuda.is_available()
     free, total = torch.cuda.mem_get_info() if ok else (0, 0)
     return {"gpu": torch.cuda.get_device_name(0) if ok else None, "vram_free_gb": round(free / 2**30, 1),
+            "device": pipeline.DEVICE, "whisper": pipeline.WHISPER_MODEL,
             "queued": work_q.qsize(), "models_loaded": sorted(pipeline._models)}
 
 
@@ -187,7 +199,7 @@ def health():
 async def create_job(file: UploadFile = File(...), num_speakers: int | None = Form(None),
                      min_speakers: int | None = Form(None), max_speakers: int | None = Form(None),
                      hotwords: str | None = Form(None)):
-    if not torch.cuda.is_available():
+    if pipeline.DEVICE == "cuda" and not torch.cuda.is_available():
         raise HTTPException(503, "GPU not available (eGPU disconnected?)")
     data = await file.read()
     job_id = hashlib.sha256(data).hexdigest()[:16]

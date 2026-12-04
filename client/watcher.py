@@ -347,7 +347,7 @@ def glossary_hotwords(limit=400):
 
 def run_job(audio):
     health = requests.get(f"{BASE}/health", timeout=30).json()
-    if not health.get("gpu"):
+    if not health.get("gpu") and health.get("device") != "cpu":   # a CPU-mode service has no GPU by design
         raise RuntimeError(f"GPU box has no GPU available: {health}")
     with audio.open("rb") as f:
         hotwords = glossary_hotwords()

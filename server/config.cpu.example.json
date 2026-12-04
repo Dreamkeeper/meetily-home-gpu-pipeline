@@ -1,0 +1,10 @@
+{
+  "device": "cpu",
+  "device_note": "Copy to server\\config.json on a PC without an NVIDIA GPU. Without config.json the service uses CUDA and refuses jobs when no GPU is found.",
+  "whisper_model": "small",
+  "whisper_model_note": "Whisper detects the language of every chunk and transcribes English and Chinese; Russian goes to GigaAM either way. Bigger models (medium, large-v3-turbo, large-v3) are more accurate on English and Chinese but much slower on a CPU.",
+  "whisper_reference": false,
+  "whisper_reference_note": "true adds a second full Whisper pass (whisper-reference.md). On a CPU it can take longer than the meeting itself.",
+  "diarization_step": 0.25,
+  "diarization_step_note": "Step of pyannote's 10 s sliding window as a fraction of it (GPU default 0.1). 0.25 was 3.2x faster on a CPU with the same speakers; 0.5 is faster still but may merge speakers who say little."
+}

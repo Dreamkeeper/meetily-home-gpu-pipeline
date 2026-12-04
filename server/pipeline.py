@@ -9,6 +9,10 @@ chunks are transcribed from the mic channel, system-dominant ones from the syste
 during crosstalk). Per-speaker channel totals let the client pick the owner's cluster: the mic also picks
 up people sitting next to the owner, so "mic-dominant" alone does not mean "owner".
 
+Device: CUDA by default. A PC without an NVIDIA GPU sets "device": "cpu" in server/config.json (see
+config.cpu.example.json): Whisper then runs in int8 with a smaller model, and the Whisper reference pass
+is skipped. Slower, but the same transcript format.
+
 Usage: python pipeline.py <audio> <out.json>
 """
 import json
@@ -26,7 +30,15 @@ import torch
 os.add_dll_directory(str(pathlib.Path(torch.__file__).parent / "lib"))
 
 SR = 16000
-DEVICE = "cuda"
+_CONFIG_FILE = pathlib.Path(__file__).resolve().parent / "config.json"
+SETTINGS = json.loads(_CONFIG_FILE.read_text(encoding="utf-8-sig")) if _CONFIG_FILE.exists() else {}
+DEVICE = SETTINGS.get("device", "cuda")   # "cuda" never falls back silently: an unplugged eGPU is an error
+WHISPER_MODEL = SETTINGS.get("whisper_model") or ("large-v3" if DEVICE == "cuda" else "small")
+WHISPER_COMPUTE = SETTINGS.get("whisper_compute_type") or ("float16" if DEVICE == "cuda" else "int8")
+WHISPER_REFERENCE = SETTINGS.get("whisper_reference", DEVICE == "cuda")   # a second full Whisper pass
+# pyannote slides a 10 s window in 1 s steps (0.1). On a CPU 0.25 was 3.2x faster with the same speakers
+# and speech times on a 10-minute test meeting; 0.5 was 5.6x faster but merged a speaker with 5 s of speech.
+DIARIZATION_STEP = SETTINGS.get("diarization_step", 0.1 if DEVICE == "cuda" else 0.25)
 MAX_CHUNK_S = 20.0      # GigaAM works best on <25 s inputs
 MERGE_GAP_S = 0.8       # join same-speaker turns separated by short pauses
 MIN_TURN_S = 0.3
@@ -77,7 +89,9 @@ def diarizer():
         # torch>=2.6 loads checkpoints with weights_only=True; allowlist pyannote's metadata classes.
         torch.serialization.add_safe_globals([Specifications, Problem, Resolution, torch.torch_version.TorchVersion])
         p =Pipeline.from_pretrained("pyannote/speaker-diarization-community-1")
-        _models["diar"] = p.to(torch.device(DEVICE))
+        p = p.to(torch.device(DEVICE))
+        p._segmentation.step = DIARIZATION_STEP * p._segmentation.duration   # pinned pyannote.audio 4.0.1
+        _models["diar"] = p
     return _models["diar"]
 
 
@@ -92,7 +106,8 @@ def gigaam():
 def whisper():
     if "whisper" not in _models:
         from faster_whisper import BatchedInferencePipeline, WhisperModel
-        _models["whisper"] = BatchedInferencePipeline(WhisperModel("large-v3", device=DEVICE, compute_type="float16"))
+        _models["whisper"] = BatchedInferencePipeline(WhisperModel(WHISPER_MODEL, device=DEVICE,
+                                                                   compute_type=WHISPER_COMPUTE))
     return _models["whisper"]
 
 
@@ -264,15 +279,17 @@ def whisper_reference(audio):
     return [{"start": round(s.start, 2), "end": round(s.end, 2), "text": s.text.strip()} for s in segs]
 
 
-def process(audio_path, num_speakers=None, min_speakers=None, max_speakers=None, with_whisper=True,
+def process(audio_path, num_speakers=None, min_speakers=None, max_speakers=None, with_whisper=None,
             hotwords=None):
+    with_whisper = WHISPER_REFERENCE if with_whisper is None else with_whisper
     timings = {}
     t = time.perf_counter()
     stereo = load_audio(audio_path, 2) if channel_count(audio_path) >= 2 else None
     audio = stereo.mean(axis=1) if stereo is not None else load_audio(audio_path)
     timings["load"] = time.perf_counter() - t
     duration = len(audio) / SR
-    log(f"audio {duration / 60:.1f} min, {'stereo (L=mic, R=system)' if stereo is not None else 'mono'}")
+    log(f"audio {duration / 60:.1f} min, {'stereo (L=mic, R=system)' if stereo is not None else 'mono'}, "
+        f"{DEVICE}, whisper {WHISPER_MODEL} {WHISPER_COMPUTE}")
 
     t = time.perf_counter()
     raw_turns, speakers = diarize(audio, num_speakers, min_speakers, max_speakers)
@@ -301,11 +318,12 @@ def process(audio_path, num_speakers=None, min_speakers=None, max_speakers=None,
         timings["whisper"] = time.perf_counter() - t
         log(f"whisper reference: {len(reference)} segments in {timings['whisper']:.0f}s")
 
-    return {"version": 3, "duration_s": round(duration, 2), "stereo": stereo is not None,
+    wname = f"whisper-{WHISPER_MODEL}"
+    return {"version": 3, "duration_s": round(duration, 2), "stereo": stereo is not None, "device": DEVICE,
             "models": {"diarization": "pyannote/speaker-diarization-community-1",
-                       "asr": {"ru": "ai-sage/GigaAM-v3@e2e_rnnt", "en": "whisper-large-v3", "zh": "whisper-large-v3"},
-                       "language_id": "whisper-large-v3 (restricted to ru/en/zh)",
-                       "reference_asr": "whisper-large-v3" if with_whisper else None},
+                       "asr": {"ru": "ai-sage/GigaAM-v3@e2e_rnnt", "en": wname, "zh": wname},
+                       "language_id": f"{wname} (restricted to ru/en/zh)",
+                       "reference_asr": wname if with_whisper else None},
             "speakers": speakers, "segments": segments, "whisper_reference": reference,
             "timings_s": {k: round(v, 1) for k, v in timings.items()}}
 

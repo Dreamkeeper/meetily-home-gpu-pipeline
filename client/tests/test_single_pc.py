@@ -42,6 +42,7 @@ def free_port():
 
 
 class FakeService(http.server.BaseHTTPRequestHandler):
+    health = {"gpu": True}
     def _send(self, code, body):
         data = json.dumps(body).encode()
         self.send_response(code)
@@ -55,7 +56,7 @@ class FakeService(http.server.BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path == "/health":
-            return self._send(200, {"gpu": True})
+            return self._send(200, self.health)
         if not self._authorized():
             return self._send(401, {"detail": "bad token"})
         if self.path == "/jobs/j1":
@@ -188,6 +189,18 @@ class SinglePcTest(unittest.TestCase):
         self.assertIn("Проверка микрофона.", transcript)
         self.assertIn("Тест Тестов", transcript)   # mic-heavy cluster named after the owner
         self.assertFalse((pathlib.Path(st["out_dir"]) / "notes.md").exists())
+
+    def test_cpu_mode_service_is_accepted(self):
+        FakeService.health = {"gpu": None, "device": "cpu", "whisper": "small"}
+        try:
+            self.write_config()
+            self.make_recording()
+            self.start_service()
+            report = self.run_scenario("process")
+        finally:
+            FakeService.health = {"gpu": True}
+        st = report["state"]["Meeting 2026-12-03_10-00-00"]
+        self.assertEqual(st["status"], "done", st)
 
     def test_service_down_never_starts_ssh(self):
         self.write_config()
