@@ -259,6 +259,61 @@ def popup(key, timeout_s=900):
     root.mainloop()
 
 
+def clipboard_keys(root):
+    """Paste into the name fields on any keyboard layout and from a right-click menu.
+    Tk ties Ctrl+V, Ctrl+C, Ctrl+X and Ctrl+A to Latin key names. Match the physical key code as well,
+    so the keys also work when the key arrives under another name (another layout, a remote-desktop client).
+    Pasted text becomes one line: a name copied from a chat or an email often ends with a line break."""
+    import tkinter as tk
+
+    def select_all(w):
+        w.select_range(0, "end")
+        w.icursor("end")
+        return "break"
+
+    def paste(e):
+        w = e.widget
+        try:
+            text = " ".join(w.clipboard_get().split())
+        except tk.TclError:   # empty clipboard or not text
+            return "break"
+        try:
+            if w.selection_present():
+                w.delete("sel.first", "sel.last")
+        except tk.TclError:
+            pass
+        w.insert("insert", text)
+        return "break"
+
+    actions = {86: "<<Paste>>", 67: "<<Copy>>", 88: "<<Cut>>"}   # V, C, X
+
+    def ctrl_key(e):
+        if e.keycode == 65:   # A
+            return select_all(e.widget)
+        if e.keycode in actions:
+            e.widget.event_generate(actions[e.keycode])
+            return "break"
+        return None
+
+    menu = tk.Menu(root, tearoff=0)
+    target = {}
+    for label, event in (("Вырезать", "<<Cut>>"), ("Копировать", "<<Copy>>"), ("Вставить", "<<Paste>>")):
+        menu.add_command(label=label, command=lambda ev=event: target["w"].event_generate(ev))
+    menu.add_separator()
+    menu.add_command(label="Выделить всё", command=lambda: select_all(target["w"]))
+
+    def context(e):
+        target["w"] = e.widget
+        e.widget.focus_set()
+        menu.tk_popup(e.x_root, e.y_root)
+        return "break"
+
+    for cls in ("TCombobox", "TEntry"):
+        root.bind_class(cls, "<<Paste>>", paste)
+        root.bind_class(cls, "<Control-KeyPress>", ctrl_key, add="+")
+        root.bind_class(cls, "<Button-3>", context)
+
+
 def window(out):
     """The naming window (opened by the user)."""
     import ctypes
@@ -272,6 +327,7 @@ def window(out):
         pass
     root = tk.Tk()
     root.title(f"Назвать голоса — {out.name}")
+    clipboard_keys(root)
     scale = root.winfo_fpixels("1i") / 96
 
     def px(v):
@@ -287,7 +343,7 @@ def window(out):
     head = ttk.Frame(root, padding=(px(16), px(12), px(16), px(4)))
     head.pack(fill="x")
     ttk.Label(head, text=out.name, style="Head.TLabel").pack(anchor="w")
-    note = "Выберите имя из списка или впишите своё. Голос запоминается, если человек говорил хотя бы 30 секунд."
+    note = "Выберите имя из списка, впишите или вставьте своё (Ctrl+V или правая кнопка мыши). Голос запоминается, если человек говорил хотя бы 30 секунд."
     if (out / "notes.md").exists():
         note += " Протокол уже готов: новые имена попадут в расшифровку и в следующие встречи."
     if audio is None:
