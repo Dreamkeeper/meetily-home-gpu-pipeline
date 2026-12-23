@@ -59,8 +59,10 @@ pnpm install --frozen-lockfile
 if ($LASTEXITCODE) { throw 'pnpm install failed' }
 
 Write-Host '=== tauri build (vulkan)'
-# Updater artifacts need the upstream signing key; a local fork build skips them.
-pnpm tauri build --config (Join-Path $PSScriptRoot 'tauri.fork.conf.json') -- --features vulkan
+# Update signatures need the fork's private key (TAURI_SIGNING_PRIVATE_KEY); a build without it skips them.
+$buildArgs = @('tauri', 'build')
+if (-not $env:TAURI_SIGNING_PRIVATE_KEY) { $buildArgs += @('--config', (Join-Path $PSScriptRoot 'tauri.fork.conf.json')) }
+pnpm @buildArgs -- --features vulkan
 if ($LASTEXITCODE) { throw 'tauri build failed' }
 Get-ChildItem -Recurse (Join-Path $repo 'target\release\bundle') -Include *.exe, *.msi | Select-Object FullName, Length
 Write-Host '=== BUILD OK'

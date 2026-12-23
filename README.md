@@ -90,11 +90,14 @@ A PC without an NVIDIA GPU can still transcribe after the call: copy `server\con
 7. Run `client\install_autostart.ps1`. It installs the watcher task and the `meetily-record:` link handler used by reminders. Log: `client\state\watcher.log`.
 
 ### Meetily fork (laptop)
-Prebuilt: download `meetily_*_x64-setup.exe` from [Releases](https://github.com/Dreamkeeper/meetily-home-gpu-pipeline/releases/latest), check its SHA-256 against the release notes, install it (it is unsigned, so SmartScreen warns) and continue at step 4. To build it yourself:
+**Version 0.4.1 of the fork offers updates from the official Meetily project. Don't accept them:** they replace the fork with the stock app, which has no Save Separate Channels or Remote Whisper. Install 0.5.1 or later by hand once; from then on the app checks this fork's own releases.
+
+Prebuilt: download `meetily_*_x64-setup.exe` from [the fork's releases](https://github.com/Dreamkeeper/meetily/releases/latest), check its SHA-256 against the release notes, install it (it is unsigned, so SmartScreen warns) and continue at step 4. To build it yourself:
 
 1. Run `meetily-build\install_toolchain.ps1`. It installs Rust, CMake, LLVM, VS Build Tools (C++), the Vulkan SDK and pnpm. Machine-wide installers show UAC prompts.
 2. Run `git submodule update --init`, then `meetily-build\build_fork.ps1`.
 3. Install `meetily\target\release\bundle\nsis\meetily_*_x64-setup.exe`.
+   To publish an update, build with `TAURI_SIGNING_PRIVATE_KEY` set, run `meetily-build\make_feed.ps1 <installer>` and upload the installer and `latest.json` to a release of the fork marked Latest. Installed apps accept only updates signed with the key whose public half is in `tauri.conf.json`.
 4. In Meetily, turn on Settings → Recording → **Save Separate Channels**.
 5. Select Settings → Transcription → **Remote Whisper**, URL `http://127.0.0.1:18765` (the watcher keeps the tunnel open), then click **Use**.
 6. For translation, use the 🌐 language button: "Auto Detect (Translate to English)".
